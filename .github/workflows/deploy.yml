@@ -1,0 +1,38 @@
+name: deploy-site
+# Puts the files of a release on GitHub Pages (https://bassim32.github.io/shams-releases/).
+# The installers stay in the release; nothing big is stored in git.
+on:
+  release: { types: [published] }
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Release tag, for example v1.0.2", required: true }
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: false }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Collect files
+        run: |
+          mkdir site
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D site
+          cd site
+          mv site-index.html index.html
+          mv site-icon.png icon.png
+          VERSION=$(jq -r .versionName latest.json); EXE=$(jq -r .exe latest.json); SHA=$(jq -r .sha256 latest.json)
+          sed -i "s/__VERSION__/$VERSION/g; s/__EXE__/$EXE/g; s/__SHA__/$SHA/g" index.html
+          # The site copy of latest.json points to the site, so apps never need github.com release links.
+          jq --arg u "https://bassim32.github.io/shams-releases/shams.apk" '.apkUrl=$u' latest.json > l.json && mv l.json latest.json
+          touch .nojekyll
+          ls -la
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: deployment
+        uses: actions/deploy-pages@v4
